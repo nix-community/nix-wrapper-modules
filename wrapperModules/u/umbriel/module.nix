@@ -55,11 +55,16 @@ in
       '';
     };
     "config.toml" = lib.mkOption {
-      type = wlib.types.file { };
+      type = wlib.types.file {
+        path = lib.mkOptionDefault config.constructFiles.userConfig.path;
+      };
       default = { };
       description = ''
         Overwrite the contents of Umbriels `config.toml`
-        Can also be used with builtins.readFile to write the toml config outside of nix
+
+        Will overwrite the settings from `config.settings`
+
+        To extend them, use `config.includeOptional`
       '';
     };
     enableConfigHotReload = lib.mkOption {
@@ -128,7 +133,7 @@ in
       builder = ''${pkgs.remarshal}/bin/json2toml "$1" "$2"'';
       content = builtins.toJSON {
         include = {
-          files = [ config.constructFiles.userConfig.path ];
+          files = [ config."config.toml".path ];
           optional.files = config.includeOptional;
         };
       };
