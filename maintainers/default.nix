@@ -174,4 +174,9 @@
     github = "WinterMaximus";
     githubId = 251295678;
   };
+  yushisora = {
+    name = "Yushi Sora";
+    github = "yushisora";
+    githubId = 217601897;
+  };
 }
