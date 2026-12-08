@@ -5,8 +5,10 @@ vim.loader.enable() -- <- bytecode caching
 do
   -- Set up a global in a way that also handles non-nix compat
   local ok
+  local isNix = vim.g.nix_info_plugin_name ~= nil
   ok, _G.nixInfo = pcall(require, vim.g.nix_info_plugin_name)
   if not ok then
+    vim.g.nix_info_plugin_name = "nix-info"
     package.loaded[vim.g.nix_info_plugin_name] = setmetatable({}, {
       __call = function (_, default) return default end
     })
@@ -16,7 +18,7 @@ do
     -- it will use the value you specified as the default
     -- TODO: for non-nix compat, vim.pack.add in another file and require here.
   end
-  nixInfo.isNix = vim.g.nix_info_plugin_name ~= nil
+  nixInfo.isNix = isNix
   ---@module 'lzextras'
   ---@type lzextras | lze
   nixInfo.lze = setmetatable(require('lze'), getmetatable(require('lzextras')))
@@ -33,7 +35,7 @@ nixInfo.lze.register_handlers {
     spec_field = "auto_enable",
     set_lazy = false,
     modify = function(plugin)
-      if vim.g.nix_info_plugin_name then
+      if nixInfo.isNix then
         if type(plugin.auto_enable) == "table" then
           for _, name in pairs(plugin.auto_enable) do
             if not nixInfo.get_nix_plugin_path(name) then
@@ -60,7 +62,7 @@ nixInfo.lze.register_handlers {
     spec_field = "for_cat",
     set_lazy = false,
     modify = function(plugin)
-      if vim.g.nix_info_plugin_name then
+      if nixInfo.isNix then
         if type(plugin.for_cat) == "string" then
           plugin.enabled = nixInfo(false, "settings", "cats", plugin.for_cat)
         end
