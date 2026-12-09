@@ -174,4 +174,9 @@
     github = "WinterMaximus";
     githubId = 251295678;
   };
+  nuclear-squid = {
+    name = "Nuclear-Squid";
+    github = "Nuclear-Squid";
+    githubId = 70967142;
+  };
 }
