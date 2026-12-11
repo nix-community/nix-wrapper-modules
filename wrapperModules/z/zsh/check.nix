@@ -10,6 +10,9 @@ let
     zshAliases = {
       testAlias = "echo Alias";
     };
+    zshGlobalAliases = {
+      TESTGLOBAL = "| tr a-z A-Z";
+    };
     env.TESTVAR = "HELLO I AM ALICE";
     # zdotdir files contain both their own alias and the alias specified in the direct file options
     # below to test override functionality
@@ -26,6 +29,7 @@ pkgs.runCommand "zsh-test" { } ''
   "${zshWrapped}/bin/zsh" --version | grep -q "${zshWrapped.version}"
 
   "${zshWrapped}/bin/zsh" -ic testAlias | grep -q "Alias"
+  "${zshWrapped}/bin/zsh" -ic 'echo global TESTGLOBAL' | grep -q "GLOBAL"
 
   "${zshWrapped}/bin/zsh" -ic testZshenv | grep -q "Zshenv"
   "${zshWrapped}/bin/zsh" -ic testZdotenv | grep -q "Zdot env"
