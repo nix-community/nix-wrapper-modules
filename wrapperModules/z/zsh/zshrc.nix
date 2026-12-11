@@ -9,6 +9,11 @@ let
       lib.filterAttrs (k: v: v != null) config.zshAliases
     )
   );
+  zshGlobalAliases = builtins.concatStringsSep "\n" (
+    lib.mapAttrsToList (k: v: "alias -g -- ${lib.escapeShellArg "${k}=${v}"}") (
+      lib.filterAttrs (k: v: v != null) config.zshGlobalAliases
+    )
+  );
   baseZshrc = /* zsh */ ''
     # zsh-wrapped zshrc: DO NOT EDIT -- this file has been generated automatically.
     # This file is read for all shells.
@@ -19,6 +24,7 @@ let
 
     # zsh-wrapped defined aliases
     ${zshAliases}
+    ${zshGlobalAliases}
 
     # Get zshrc from wrapped options if they exist
     # zdotdir files must be sourced first to maintain documented override rules
