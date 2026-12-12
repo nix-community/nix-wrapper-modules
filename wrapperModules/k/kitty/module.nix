@@ -191,7 +191,59 @@ in
       '';
     };
 
-    flags."--config" = config.constructFiles.kittyConfig.path;
+    # Kitty dispatches auxiliary commands using its first argument. Injecting
+    # --config unconditionally would turn them into normal terminal launches.
+    # Use an intermediate executable so this works with binary wrappers too.
+    constructFiles.kittyLauncher = {
+      relPath = "libexec/kitty-wrapper";
+      builder = ''install -m 755 "$1" "$2"'';
+      content = ''
+        #!${pkgs.runtimeShell}
+        case "''${1-}" in
+          +open)
+            shift
+            set -- +open --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@"
+            ;;
+          +)
+            if [ "''${2-}" = open ]; then
+              shift 2
+              set -- + open --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@"
+            fi
+            ;;
+          +*|@|icat|list-fonts) ;;
+          *) set -- --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@" ;;
+        esac
+        exec ${lib.escapeShellArg config.wrapperPaths.input} "$@"
+      '';
+    };
+
+    wrapperFunction =
+      { config, ... }:
+      let
+        dispatch =
+          cfg:
+          cfg
+          // {
+            wrapperPaths = cfg.wrapperPaths // {
+              input = config.constructFiles.kittyLauncher.path;
+            };
+          };
+      in
+      wlib.makeWrapper.wrapAll {
+        inherit (pkgs) callPackage;
+        config = dispatch (
+          config
+          // {
+            wrapperVariants = lib.mapAttrs (
+              _: variant:
+              if variant.mirror && variant.wrapperPaths.input == config.wrapperPaths.input then
+                dispatch variant
+              else
+                variant
+            ) config.wrapperVariants;
+          }
+        );
+      };
 
     meta.maintainers = [ wlib.maintainers.rachitvrma ];
   };
