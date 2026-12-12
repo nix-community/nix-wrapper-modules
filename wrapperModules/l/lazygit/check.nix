@@ -1,0 +1,95 @@
+{
+  pkgs,
+  self,
+  tlib,
+  ...
+}:
+
+let
+  inherit (tlib)
+    areEqual
+    fileContains
+    isFile
+    notFileContains
+    test
+    ;
+
+  wrapWith =
+    module:
+    self.wrappers.lazygit.wrap {
+      imports = [ module ];
+      inherit pkgs;
+    };
+in
+test { wrapper = "lazygit"; } {
+  "settings are rendered to YAML and passed to lazygit" =
+    let
+      wrapper = wrapWith {
+        settings = {
+          gui.showIcons = true;
+          customCommands = [
+            {
+              key = "C";
+              command = "git cz";
+              context = "files";
+            }
+          ];
+        };
+      };
+      configFile = "${wrapper}/lazygit-config.yaml";
+    in
+    [
+      (isFile configFile)
+      (fileContains configFile "showIcons: true")
+      (fileContains configFile "command: git cz")
+      (fileContains "${wrapper}/bin/lazygit" "--use-config-file.*${configFile}")
+    ];
+
+  "without settings no config flag is passed" =
+    let
+      wrapper = wrapWith { };
+    in
+    [
+      (areEqual [ ] wrapper.configuration.configs)
+      (notFileContains "${wrapper}/bin/lazygit" "--use-config-file")
+    ];
+
+  "configs are ordered: settings, user entries, mutable config" =
+    let
+      wrapper = wrapWith {
+        settings.gui.showIcons = true;
+        configs = [ "/work.yml" ];
+        mutableConfig = true;
+      };
+      cfg = wrapper.configuration;
+    in
+    [
+      (areEqual [
+        cfg.constructFiles.generatedConfig.path
+        "/work.yml"
+        cfg.mutableConfigPath
+      ] cfg.configs)
+    ];
+
+  "configs can be fully overridden with mkForce" =
+    let
+      wrapper = wrapWith (
+        { config, lib, ... }:
+        {
+          settings.gui.showIcons = true;
+          mutableConfig = true;
+          configs = lib.mkForce [
+            config.mutableConfigPath
+            config.constructFiles.generatedConfig.path
+          ];
+        }
+      );
+      cfg = wrapper.configuration;
+    in
+    [
+      (areEqual [
+        cfg.mutableConfigPath
+        cfg.constructFiles.generatedConfig.path
+      ] cfg.configs)
+    ];
+}

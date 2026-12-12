@@ -7,16 +7,12 @@
 }:
 let
   types = lib.types;
-  yamlFmtType = wlib.types.structuredValueWith {
-    nullable = false;
-    typeName = "YAML";
-  };
 in
 {
   imports = [ wlib.modules.default ];
   options = {
     settings = lib.mkOption {
-      type = yamlFmtType;
+      type = wlib.types.yamlValue;
       default = { };
       description = ''
         Content of lazygit's config.yml.
@@ -29,7 +25,8 @@ in
       description = ''
         Whether to also load a writable, out-of-store config file located at `mutableConfigPath`.
 
-        It is added last, so settings in it take precedence over `settings` and `configs`.
+        These settings in it take precedence
+        over `settings` and any other entries in `configs`.
         This allows changing options on the fly, e.g. via `e` in lazygit's status panel.
         The file is created empty if it does not exist yet.
 
@@ -38,65 +35,77 @@ in
     };
     mutableConfigPath = lib.mkOption {
       type = types.str;
-      default = "\${CONFIG_DIR:-\${XDG_CONFIG_HOME:-$HOME/.config}/lazygit}/config.yml";
-      example = "$HOME/Library/Application Support/lazygit/config.yml";
+      default =
+        let
+          configHome =
+            if pkgs.stdenv.hostPlatform.isDarwin then "$HOME/Library/Application Support" else "$HOME/.config";
+        in
+        "\${CONFIG_DIR:-\${XDG_CONFIG_HOME:-${configHome}}/lazygit}/config.yml";
+      defaultText = lib.literalMD ''
+        `''${CONFIG_DIR:-''${XDG_CONFIG_HOME:-$HOME/.config}/lazygit}/config.yml`,
+        with `$HOME/Library/Application Support` instead of `$HOME/.config` on macOS
+      '';
+      example = "$HOME/.config/lazygit/config.yml";
       description = ''
         Path of the mutable config file used when `mutableConfig` is enabled.
 
         Expanded at runtime, so environment variables can be used.
-        The default mirrors lazygit's own config location on Linux.
-        On macOS, lazygit defaults to `~/Library/Application Support/lazygit/config.yml`
-        unless `XDG_CONFIG_HOME` is set.
+        The default mirrors the location where lazygit creates its own config file.
       '';
     };
     configs = lib.mkOption {
       type = types.listOf wlib.types.stringable;
       default = [ ];
-      example = [ "$HOME/.config/lazygit/config.yml" ];
+      example = [ "$HOME/.config/lazygit/work.yml" ];
       description = ''
-        Additional config files passed to lazygit via `--use-config-file`.
+        Config files passed to lazygit via `--use-config-file`, in this order.
+        lazygit merges them, later files taking precedence.
 
-        lazygit merges all config files in order, later files taking precedence.
-        The file generated from `settings` (if any) always comes first,
-        followed by these files in the given order.
+        By default, this list contains:
+        - the file generated from `settings` (if non-empty), added via `lib.mkBefore`
+        - your own definitions
+        - `mutableConfigPath` (if `mutableConfig` is enabled), added via `lib.mkAfter`
 
-        Entries are expanded at runtime, so `$HOME` and other environment
-        variables can be used to reference mutable, out-of-store configs.
-        Use strings rather than path literals for those, as path literals are copied to the store.
+        Use `lib.mkForce` to take full control over the list and its order, e.g.:
 
+        ```nix
+        configs = lib.mkForce [
+          config.mutableConfigPath
+          config.constructFiles.generatedConfig.path
+          "$HOME/my-custom-mutable-config.yaml"
+          ./my-custom-in-store-config.yaml
+        ];
+        ```
+
+        Paths must not contain commas, as lazygit splits the list on them.
         Every file must exist, otherwise lazygit will refuse to start.
       '';
     };
   };
   config = {
     package = lib.mkDefault pkgs.lazygit;
-    flags."--use-config-file" =
-      let
-        configFiles =
-          lib.optional (config.settings != { }) config.constructFiles.generatedConfig.path
-          ++ config.configs
-          ++ lib.optional config.mutableConfig config.mutableConfigPath;
-      in
-      lib.mkIf (configFiles != [ ]) {
-        data = lib.concatStringsSep "," configFiles;
-        esc-fn = wlib.escapeShellArgWithEnv;
-      };
+    configs = lib.mkMerge [
+      (lib.mkIf (config.settings != { }) (lib.mkBefore [ config.constructFiles.generatedConfig.path ]))
+      (lib.mkIf config.mutableConfig (lib.mkAfter [ config.mutableConfigPath ]))
+    ];
+    flags."--use-config-file" = lib.mkIf (config.configs != [ ]) {
+      data = lib.concatStringsSep "," config.configs;
+      esc-fn = wlib.escapeShellArgWithEnv;
+    };
     # lazygit errors on missing files passed via --use-config-file, so create it if needed
     runShell = lib.mkIf config.mutableConfig [
       ''
-        lazygit_mutable_config=${wlib.escapeShellArgWithEnv config.mutableConfigPath}
-        if [ ! -e "$lazygit_mutable_config" ]; then
-          mkdir -p "$(dirname "$lazygit_mutable_config")" && touch "$lazygit_mutable_config"
+        mutable_config=${wlib.escapeShellArgWithEnv config.mutableConfigPath}
+        if [ ! -e "$mutable_config" ]; then
+          mkdir -p "$(dirname "$mutable_config")" && touch "$mutable_config"
         fi
-        unset lazygit_mutable_config
+        unset mutable_config
       ''
     ];
-    constructFiles = {
-      generatedConfig = {
-        relPath = "${config.binName}-config.yaml";
-        content = builtins.toJSON config.settings;
-        builder = ''${pkgs.remarshal}/bin/json2yaml "$1" "$2"'';
-      };
+    constructFiles.generatedConfig = {
+      format = "yaml";
+      value = config.settings;
+      relPath = "${config.binName}-config.yaml";
     };
     meta.maintainers = [ wlib.maintainers.allen-liaoo ];
   };
