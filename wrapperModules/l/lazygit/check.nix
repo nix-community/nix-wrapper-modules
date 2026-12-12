@@ -45,6 +45,15 @@ test { wrapper = "lazygit"; } {
       (fileContains "${wrapper}/bin/lazygit" "--use-config-file.*${configFile}")
     ];
 
+  "LG_CONFIG_FILE is appended to the config files" =
+    let
+      wrapper = wrapWith { settings.gui.showIcons = true; };
+      configFile = "${wrapper}/lazygit-config.yaml";
+    in
+    [
+      (fileContains "${wrapper}/bin/lazygit" "${configFile}\\$\\{LG_CONFIG_FILE:\\+,\\$LG_CONFIG_FILE\\}")
+    ];
+
   "without settings no config flag is passed" =
     let
       wrapper = wrapWith { };

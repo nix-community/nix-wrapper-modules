@@ -79,6 +79,11 @@ in
 
         Paths must not contain commas, as lazygit splits the list on them.
         Every file must exist, otherwise lazygit will refuse to start.
+
+        If `LG_CONFIG_FILE` is set at runtime, its files are appended after these,
+        so they take precedence. Without this, lazygit would ignore `LG_CONFIG_FILE`
+        whenever `--use-config-file` is passed.
+        Passing `--use-config-file` on the command line replaces the whole list.
       '';
     };
   };
@@ -89,7 +94,8 @@ in
       (lib.mkIf config.mutableConfig (lib.mkAfter [ config.mutableConfigPath ]))
     ];
     flags."--use-config-file" = lib.mkIf (config.configs != [ ]) {
-      data = lib.concatStringsSep "," config.configs;
+      # the flag overrides LG_CONFIG_FILE, so append its files (if set at runtime) instead of dropping them
+      data = lib.concatStringsSep "," config.configs + "\${LG_CONFIG_FILE:+,$LG_CONFIG_FILE}";
       esc-fn = wlib.escapeShellArgWithEnv;
     };
     # lazygit errors on missing files passed via --use-config-file, so create it if needed
