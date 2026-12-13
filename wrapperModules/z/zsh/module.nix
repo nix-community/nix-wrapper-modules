@@ -200,6 +200,22 @@ in
       ll = "ls -l";
     };
   };
+  options.zshGlobalAliases = lib.mkOption {
+    type = types.attrsOf (types.nullOr wlib.types.stringable);
+    default = { };
+    description = ''
+      An attribute set that maps global aliases (the top level attribute names in this option) to
+      command strings or build outputs. Aliases mapped to null are ignored.
+
+      Unlike regular aliases, global aliases can expand anywhere in a command.
+
+      These aliases are created before any of the rc file options are sourced, therefore,
+      aliases specified in those options will override the aliases specified in this option.
+    '';
+    example = {
+      G = "| grep";
+    };
+  };
   options.zshrc = lib.mkOption {
     description = ''
       Specifies a file which will be sourced as part of the local `.zshrc` file.
