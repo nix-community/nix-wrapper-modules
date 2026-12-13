@@ -26,7 +26,7 @@ in
         Whether to also load a writable, out-of-store config file located at `mutableConfigPath`.
 
         These settings in it take precedence
-        over `settings` and any other entries in `configs`.
+        over `settings` and any other entries in `configFiles`.
         This allows changing options on the fly, e.g. via `e` in lazygit's status panel.
         The file is created empty if it does not exist yet.
 
@@ -53,7 +53,7 @@ in
         The default mirrors the location where lazygit creates its own config file.
       '';
     };
-    configs = lib.mkOption {
+    configFiles = lib.mkOption {
       type = types.listOf wlib.types.stringable;
       default = [ ];
       example = [ "$HOME/.config/lazygit/work.yml" ];
@@ -69,7 +69,7 @@ in
         Use `lib.mkForce` to take full control over the list and its order, e.g.:
 
         ```nix
-        configs = lib.mkForce [
+        configFiles = lib.mkForce [
           config.mutableConfigPath
           config.constructFiles.generatedConfig.path
           "$HOME/my-custom-mutable-config.yaml"
@@ -89,13 +89,13 @@ in
   };
   config = {
     package = lib.mkDefault pkgs.lazygit;
-    configs = lib.mkMerge [
+    configFiles = lib.mkMerge [
       (lib.mkIf (config.settings != { }) (lib.mkBefore [ config.constructFiles.generatedConfig.path ]))
       (lib.mkIf config.mutableConfig (lib.mkAfter [ config.mutableConfigPath ]))
     ];
-    flags."--use-config-file" = lib.mkIf (config.configs != [ ]) {
+    flags."--use-config-file" = lib.mkIf (config.configFiles != [ ]) {
       # the flag overrides LG_CONFIG_FILE, so append its files (if set at runtime) instead of dropping them
-      data = lib.concatStringsSep "," config.configs + "\${LG_CONFIG_FILE:+,$LG_CONFIG_FILE}";
+      data = lib.concatStringsSep "," config.configFiles + "\${LG_CONFIG_FILE:+,$LG_CONFIG_FILE}";
       esc-fn = wlib.escapeShellArgWithEnv;
     };
     # lazygit errors on missing files passed via --use-config-file, so create it if needed

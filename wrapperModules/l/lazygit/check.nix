@@ -59,15 +59,15 @@ test { wrapper = "lazygit"; } {
       wrapper = wrapWith { };
     in
     [
-      (areEqual [ ] wrapper.configuration.configs)
+      (areEqual [ ] wrapper.configuration.configFiles)
       (notFileContains "${wrapper}/bin/lazygit" "--use-config-file")
     ];
 
-  "configs are ordered: settings, user entries, mutable config" =
+  "configFiles are ordered: settings, user entries, mutable config" =
     let
       wrapper = wrapWith {
         settings.gui.showIcons = true;
-        configs = [ "/work.yml" ];
+        configFiles = [ "/work.yml" ];
         mutableConfig = true;
       };
       cfg = wrapper.configuration;
@@ -77,17 +77,17 @@ test { wrapper = "lazygit"; } {
         cfg.constructFiles.generatedConfig.path
         "/work.yml"
         cfg.mutableConfigPath
-      ] cfg.configs)
+      ] cfg.configFiles)
     ];
 
-  "configs can be fully overridden with mkForce" =
+  "configFiles can be fully overridden with mkForce" =
     let
       wrapper = wrapWith (
         { config, lib, ... }:
         {
           settings.gui.showIcons = true;
           mutableConfig = true;
-          configs = lib.mkForce [
+          configFiles = lib.mkForce [
             config.mutableConfigPath
             config.constructFiles.generatedConfig.path
           ];
@@ -99,6 +99,6 @@ test { wrapper = "lazygit"; } {
       (areEqual [
         cfg.mutableConfigPath
         cfg.constructFiles.generatedConfig.path
-      ] cfg.configs)
+      ] cfg.configFiles)
     ];
 }
