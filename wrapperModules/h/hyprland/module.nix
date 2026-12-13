@@ -158,6 +158,15 @@ in
     runHook postInstall
   '';
 
+  config.filesToPatch = [ "share/wayland-sessions/hyprland.desktop" ];
+
+  # NOTE: the accepted way to launch hyprland, and the way used in the desktop file,
+  # is using start-hyprland. We need to specify our wrapped one to launch
+  config.wrapperVariants.start-hyprland = {
+    mirror = false;
+    flags."--path" = config.wrapperPaths.placeholder;
+  };
+
   config.constructFiles.userConfig =
     let
       linkable = isLinkable config.configFile;
