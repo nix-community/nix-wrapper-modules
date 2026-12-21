@@ -15,12 +15,80 @@ let
   backendTests = lib.genAttrs [ "nix" "shell" "binary" ] (
     wrapperImplementation:
     let
+      storeConfig = pkgs.writeText "custom-kitty.conf" "font_size 14";
       wrapper = self.wrappers.kitty.wrap {
         inherit pkgs wrapperImplementation;
         package = stub;
         settings.font_size = 14;
         env.KITTY_TEST_ENV = "preserved";
-        wrapperVariants.kitty-alias.exePath = "bin/kitty";
+        wrapperVariants = {
+          kitty-alias.exePath = "bin/kitty";
+          custom = {
+            exePath = "bin/kitty";
+            flags."--config" = {
+              data = [
+                "a b.conf"
+                "c'd.conf"
+              ];
+              esc-fn = arg: lib.escapeShellArg (if arg == "a b.conf" then "escaped path.conf" else arg);
+            };
+          };
+          store-config = {
+            exePath = "bin/kitty";
+            flags."--config" = {
+              data = storeConfig;
+              esc-fn =
+                arg:
+                assert arg == "--config" || lib.isDerivation arg;
+                lib.escapeShellArg arg;
+            };
+          };
+          joined = {
+            exePath = "bin/kitty";
+            flagSeparator = "=";
+            flags."--config" = [
+              "first.conf"
+              "second.conf"
+            ];
+          };
+          no-config = {
+            exePath = "bin/kitty";
+            flags."--config" = false;
+          };
+          null-config = {
+            exePath = "bin/kitty";
+            flags."--config" = null;
+          };
+          implicit-order = {
+            exePath = "bin/kitty";
+            flags = {
+              "--config" = "first.conf";
+              "-c" = "second.conf";
+            };
+          };
+          ordered = {
+            exePath = "bin/kitty";
+            flags = {
+              "--config" = "custom.conf";
+              "--title" = {
+                data = "before";
+                before = [ "--config" ];
+              };
+              "--class" = {
+                data = "after";
+                after = [ "--config" ];
+              };
+            };
+          };
+        };
+      };
+      customMain = self.wrappers.kitty.wrap {
+        inherit pkgs wrapperImplementation;
+        package = stub;
+        env.KITTY_TEST_ENV = "preserved";
+        flags."--config" = lib.mkForce "original.conf";
+        escapingFunction =
+          arg: lib.escapeShellArg (if arg == "original.conf" then "custom main.conf" else arg);
       };
       exe = lib.getExe wrapper;
       conf = "${wrapper}/kitty.conf";
@@ -112,6 +180,52 @@ let
         ))
       ];
       "mirrored variant" = checkArgs "${wrapper}/bin/kitty-alias" [ ] configArgs;
+      "custom config flags" =
+        let
+          custom = "${wrapper}/bin/custom";
+          customArgs = [
+            "--config"
+            "escaped path.conf"
+            "--config"
+            "c'd.conf"
+          ];
+        in
+        [
+          (checkArgs custom [ ] customArgs)
+          (checkArgs custom [ "+open" "x.txt" ] ([ "+open" ] ++ customArgs ++ [ "x.txt" ]))
+          (checkArgs custom [ "+runpy" "print(1)" ] [ "+runpy" "print(1)" ])
+          (checkArgs "${wrapper}/bin/store-config" [ ] [ "--config" "${storeConfig}" ])
+          (checkArgs "${wrapper}/bin/joined" [ ] [ "--config=first.conf" "--config=second.conf" ])
+        ];
+      "custom main config flag" = [
+        (checkArgs (lib.getExe customMain) [ ] [ "--config" "custom main.conf" ])
+        (checkArgs (lib.getExe customMain) [ "@" "--help" ] [ "@" "--help" ])
+      ];
+      "disabled config flags" = [
+        (checkArgs "${wrapper}/bin/no-config" [ ] [ ])
+        (checkArgs "${wrapper}/bin/no-config" [ "+open" "x.txt" ] [ "+open" "x.txt" ])
+        (checkArgs "${wrapper}/bin/null-config" [ ] [ ])
+      ];
+      "implicit flag ordering" =
+        checkArgs "${wrapper}/bin/implicit-order"
+          [ ]
+          [
+            "--config"
+            "first.conf"
+            "-c"
+            "second.conf"
+          ];
+      "config flag ordering" =
+        checkArgs "${wrapper}/bin/ordered"
+          [ ]
+          [
+            "--title"
+            "before"
+            "--config"
+            "custom.conf"
+            "--class"
+            "after"
+          ];
     }
   );
 

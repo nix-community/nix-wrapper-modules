@@ -191,43 +191,116 @@ in
       '';
     };
 
-    # Kitty dispatches auxiliary commands using its first argument. Injecting
-    # --config unconditionally would turn them into normal terminal launches.
-    # Use an intermediate executable so this works with binary wrappers too.
-    constructFiles.kittyLauncher = {
-      relPath = "libexec/kitty-wrapper";
-      builder = ''install -m 755 "$1" "$2"'';
-      content = ''
-        #!${pkgs.runtimeShell}
-        case "''${1-}" in
-          +open)
+    flags."--config" = config.constructFiles.kittyConfig.path;
+
+    # Kitty dispatches auxiliary commands using its first argument. Mark the
+    # configured --config arguments so the launcher can omit or reposition
+    # them without changing the order or escaping of other wrapper arguments.
+    constructFiles.kittyLauncher =
+      let
+        marker = config.constructFiles.kittyLauncher.path;
+      in
+      {
+        relPath = "libexec/kitty-wrapper";
+        builder = ''install -m 755 "$1" "$2"'';
+        content = ''
+          #!${pkgs.runtimeShell}
+          before=()
+          while [ "$#" -gt 0 ] && [ "$1" != ${lib.escapeShellArg "${marker}:config-start"} ]; do
+            before+=("$1")
             shift
-            set -- +open --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@"
-            ;;
-          +)
-            if [ "''${2-}" = open ]; then
-              shift 2
-              set -- + open --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@"
-            fi
-            ;;
-          +*|@|icat|list-fonts) ;;
-          *) set -- --config ${lib.escapeShellArg config.constructFiles.kittyConfig.path} "$@" ;;
-        esac
-        exec ${lib.escapeShellArg config.wrapperPaths.input} "$@"
-      '';
-    };
+          done
+          if [ "$#" -eq 0 ]; then
+            exec ${lib.escapeShellArg config.wrapperPaths.input} "''${before[@]}"
+          fi
+          shift
+          configArgs=()
+          while [ "$#" -gt 0 ] && [ "$1" != ${lib.escapeShellArg "${marker}:config-end"} ]; do
+            configArgs+=("$1")
+            shift
+          done
+          if [ "$#" -eq 0 ]; then
+            echo "kitty-wrapper: missing config argument delimiter" >&2
+            exit 1
+          fi
+          shift
+          after=("$@")
+          set -- "''${before[@]}" "''${after[@]}"
+          case "''${1-}" in
+            +open)
+              shift
+              set -- +open "''${configArgs[@]}" "$@"
+              ;;
+            +)
+              if [ "''${2-}" = open ]; then
+                shift 2
+                set -- + open "''${configArgs[@]}" "$@"
+              fi
+              ;;
+            +*|@|icat|list-fonts) ;;
+            *) set -- "''${before[@]}" "''${configArgs[@]}" "''${after[@]}" ;;
+          esac
+          exec ${lib.escapeShellArg config.wrapperPaths.input} "$@"
+        '';
+      };
 
     wrapperFunction =
       { config, ... }:
       let
+        marker = config.constructFiles.kittyLauncher.path;
+        start = "${marker}:config-start";
+        end = "${marker}:config-end";
         dispatch =
           cfg:
-          cfg
-          // {
-            wrapperPaths = cfg.wrapperPaths // {
-              input = config.constructFiles.kittyLauncher.path;
+          if !(cfg.flags ? "--config") then
+            cfg
+          else
+            let
+              # Use the same argument normalization as the wrapper backends
+              # to obtain the original --config arguments.
+              flag =
+                lib.head
+                  (wlib.makeWrapper.fixArgs
+                    {
+                      sep = cfg.flagSeparator;
+                      fixPreFlagSort = false;
+                    }
+                    (
+                      wlib.makeWrapper.aggregateSingleOptionSet {
+                        config.flags."--config" = cfg.flags."--config";
+                        sortResult = false;
+                      }
+                    )
+                  ).addFlag;
+              escape = if flag.esc-fn != null then flag.esc-fn else cfg.escapingFunction;
+              args = [ start ] ++ lib.toList flag.data ++ [ end ];
+            in
+            cfg
+            // {
+              # Keep the original flags entry (including its DAG metadata and
+              # implicit position). Use one index per argument as a placeholder;
+              # with sep = "", fixArgs prefixes each index with the flag name.
+              # Resolve the original value in esc-fn so the backend still
+              # applies its own escaping and build/runtime expansion semantics.
+              # The delimiters never reach Kitty itself.
+              flags = cfg.flags // {
+                "--config" = cfg.flags."--config" // {
+                  data = lib.imap0 (index: _: toString index) args;
+                  sep = "";
+                  ifs = null;
+                  esc-fn =
+                    arg:
+                    let
+                      index = lib.toInt (lib.removePrefix "--config" arg);
+                      value = builtins.elemAt args index;
+                    in
+                    if index == 0 || index == lib.length args - 1 then lib.escapeShellArg value else escape value;
+                };
+              };
+              wrapperPaths = cfg.wrapperPaths // {
+                input = config.constructFiles.kittyLauncher.path;
+              };
             };
-          };
       in
       wlib.makeWrapper.wrapAll {
         inherit (pkgs) callPackage;
