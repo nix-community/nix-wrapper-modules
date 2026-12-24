@@ -322,6 +322,20 @@ in
                   };
                 }
                 ```
+
+                or
+
+                ```nix
+                { config, pkgs, wlib, lib, ... }: { # <- in a wrapper module
+                  config.install.modules.nixos = { lib, pkgs, ... }@nixos: let
+                    wrappercfg = config.install.getWrapperConfig nixos.config;
+                  in {
+                    config = lib.mkIf wrappercfg.enable {
+                      # ...
+                    };
+                  };
+                }
+                ```
               '';
             };
             modules = lib.mkOption {
@@ -330,6 +344,31 @@ in
               description = ''
                 A set of modules for integrating the wrapper module with an external module system. Place a module at the attribute name corresponding with the class of the target module evaluation
               '';
+            };
+            generic = lib.mkOption {
+              type = lib.types.deferredModule;
+              description = ''
+                Extra modules which are provided for install modules targeting any evaluation class.
+
+                In other words, the module provided here will be imported and usable
+                in all `config.install.modules` entries, and `config.install.unspecified`
+                when the install module is used to install the wrapper module.
+              '';
+              default = { };
+            };
+            unspecified = lib.mkOption {
+              type = lib.types.deferredModule;
+              description = ''
+                The same as `config.install.modules.<class-name>`
+                except this one is activated when the install module is used
+                in a module evaluation that does not set the class when calling
+                `lib.evalModules` or `lib.types.submoduleWith`.
+
+                In other words unlike `install.modules.<class>`,
+                this module is only imported in the target
+                when the `_class` module argument is `null`
+              '';
+              default = { };
             };
             __functor = lib.mkOption {
               type = lib.types.raw;
@@ -343,7 +382,12 @@ in
                 }@targetArgs:
                 {
                   _file = wlib.core;
-                  imports = lib.toList (config.modules.${_class} or [ ]);
+                  imports =
+                    let
+                      classModule =
+                        if _class == null then [ config.unspecified ] else lib.toList (config.modules.${_class} or [ ]);
+                    in
+                    [ config.generic ] ++ classModule;
                   options =
                     assert
                       config.optionLocation != [ ]
