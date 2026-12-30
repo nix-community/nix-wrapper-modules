@@ -38,7 +38,7 @@
 
     searchChannel = lib.mkOption {
       type = lib.types.str;
-      default = "unstable";
+      default = "nixos-unstable";
       description = ''
         Default Nixpkgs channel used by nh search packages and nh search operations
       '';
