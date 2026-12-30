@@ -174,44 +174,6 @@ in
   '';
   config.meta.maintainers = [ wlib.maintainers.birdee ];
   config._module.args.pkgs = config.pkgs;
-  config.install.modules = {
-    homeManager =
-      { config, ... }:
-      {
-        config.home.packages =
-          let
-            cfg = args.config.install.getWrapperConfig config;
-          in
-          lib.mkIf cfg.enable [ cfg.wrapper ];
-      };
-    hjem =
-      { config, ... }:
-      {
-        config.packages =
-          let
-            cfg = args.config.install.getWrapperConfig config;
-          in
-          lib.mkIf cfg.enable [ cfg.wrapper ];
-      };
-    nixos =
-      { config, ... }:
-      {
-        config.environment.systemPackages =
-          let
-            cfg = args.config.install.getWrapperConfig config;
-          in
-          lib.mkIf cfg.enable [ cfg.wrapper ];
-      };
-    darwin =
-      { config, ... }:
-      {
-        config.environment.systemPackages =
-          let
-            cfg = args.config.install.getWrapperConfig config;
-          in
-          lib.mkIf cfg.enable [ cfg.wrapper ];
-      };
-  };
   options = {
     install = lib.mkOption {
       description = ''
@@ -370,6 +332,25 @@ in
               '';
               default = { };
             };
+            enabledDefaultModules = lib.mkOption {
+              type = lib.types.listOf (
+                lib.types.enum [
+                  "nixos"
+                  "homeManager"
+                  "hjem"
+                  "darwin"
+                ]
+              );
+              default = [
+                "nixos"
+                "homeManager"
+                "hjem"
+                "darwin"
+              ];
+              description = ''
+                Include the default installation modules provided by `wlib.core` for the named module systems
+              '';
+            };
             __functor = lib.mkOption {
               type = lib.types.raw;
               internal = true;
@@ -416,6 +397,50 @@ in
                       lib.mkIf (targetPkgs != null) targetPkgs;
                   };
                 };
+            };
+          };
+          config = lib.mkIf (config.enabledDefaultModules != [ ]) {
+            modules = {
+              homeManager = lib.mkIf (builtins.elem "homeManager" config.enabledDefaultModules) (
+                { ... }@hm:
+                {
+                  config.home.packages =
+                    let
+                      cfg = config.getWrapperConfig hm.config;
+                    in
+                    lib.mkIf cfg.enable [ cfg.wrapper ];
+                }
+              );
+              hjem = lib.mkIf (builtins.elem "hjem" config.enabledDefaultModules) (
+                { ... }@hjem:
+                {
+                  config.packages =
+                    let
+                      cfg = config.getWrapperConfig hjem.config;
+                    in
+                    lib.mkIf cfg.enable [ cfg.wrapper ];
+                }
+              );
+              nixos = lib.mkIf (builtins.elem "nixos" config.enabledDefaultModules) (
+                { ... }@nixos:
+                {
+                  config.environment.systemPackages =
+                    let
+                      cfg = config.getWrapperConfig nixos.config;
+                    in
+                    lib.mkIf cfg.enable [ cfg.wrapper ];
+                }
+              );
+              darwin = lib.mkIf (builtins.elem "darwin" config.enabledDefaultModules) (
+                { ... }@darwin:
+                {
+                  config.environment.systemPackages =
+                    let
+                      cfg = config.getWrapperConfig darwin.config;
+                    in
+                    lib.mkIf cfg.enable [ cfg.wrapper ];
+                }
+              );
             };
           };
         }
