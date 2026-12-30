@@ -6,17 +6,33 @@
   ...
 }:
 {
-  imports = [ wlib.modules.default ];
+  imports = [
+    wlib.modules.default
+    (lib.mkRenamedOptionModule [ "tui-settings" ] [ "cli" ]) # Renamed option to match config filename
+  ];
+
   options = {
     settings = lib.mkOption {
       type = wlib.types.structuredValueWith { typeName = "JSON"; };
       default = { };
-      description = "Sets OPENCODE_CONFIG for github:sst/opencode";
+      example = {
+        "$schema" = "https://opencode.ai/config.json";
+      };
+      description = ''
+        Main configuration file, written to `opencode-config/opencode.json`, loaded via `OPENCODE_CONFIG_DIR`.
+        See <https://opencode.ai/docs/config/> for the documentation.
+      '';
     };
-    tui-settings = lib.mkOption {
+    cli = lib.mkOption {
       type = wlib.types.structuredValueWith { typeName = "JSON"; };
       default = { };
-      description = "Sets OPENCODE_TUI_CONFIG for github:sst/opencode";
+      example = {
+        "$schema" = "https://opencode.ai/v2/cli.json";
+      };
+      description = ''
+        CLI-specific configuration file written to `opencode-config/cli.json`, loaded via `OPENCODE_CONFIG_DIR`.
+        See <https://opencode.ai/v2/docs/cli/config> for the documentation.
+      '';
     };
   };
   config = {
@@ -26,17 +42,16 @@
     ];
     package = lib.mkDefault pkgs.opencode;
     envDefault = {
-      OPENCODE_CONFIG = config.constructFiles.opencodeConfig.path;
-      OPENCODE_TUI_CONFIG = config.constructFiles.opencodeTuiConfig.path;
+      OPENCODE_CONFIG_DIR = "${placeholder config.outputName}/opencode-config";
     };
     constructFiles = {
-      opencodeConfig = {
-        relPath = "${config.binName}-config.json";
+      "opencode.json" = {
+        relPath = "opencode-config/opencode.json";
         content = builtins.toJSON config.settings;
       };
-      opencodeTuiConfig = {
-        relPath = "${config.binName}-tui-config.json";
-        content = builtins.toJSON config.tui-settings;
+      "cli.json" = {
+        relPath = "opencode-config/cli.json";
+        content = builtins.toJSON config.cli;
       };
     };
   };
