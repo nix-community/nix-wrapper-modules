@@ -154,7 +154,7 @@
   };
   leafayon = {
     name = "Leaf'";
-    email = "leafayon@pm.me";
+    email = "contact.github@leafayon.fr";
     github = "leafayon";
     githubId = 57141624;
   };
