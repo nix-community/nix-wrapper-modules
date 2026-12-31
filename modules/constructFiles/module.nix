@@ -4,6 +4,101 @@
   wlib,
   ...
 }@top:
+let
+  processed =
+    let
+      mkUnique =
+        attrs: base:
+        let
+          try =
+            i:
+            let
+              candidate = if i == null then base else "${base}_${toString i}";
+            in
+            if attrs ? ${candidate} then try (if i == null then 0 else i + 1) else candidate;
+        in
+        try null;
+      folded =
+        builtins.foldl'
+          (
+            acc: v:
+            let
+              key = mkUnique acc.attrs "constructFiles_${wlib.sanitizeEnvVarName v.key}";
+            in
+            {
+              attrs = acc.attrs // {
+                ${key} = v // {
+                  inherit key;
+                };
+              };
+              passAsFile = acc.passAsFile ++ [ key ];
+            }
+          )
+          {
+            attrs = { };
+            passAsFile = [ ];
+          }
+          (builtins.attrValues config.constructFiles);
+      constructFile = name: path: builder: asContent: /* bash */ ''
+        constructFile() {
+          ${builder}
+        }
+        mkdir -p "$(dirname ${lib.escapeShellArg path})"
+        if [ -n "$__structuredAttrs" ]; then
+          ${
+            if asContent then # bash
+              ''constructFile "''$${name}" ${lib.escapeShellArg path}''
+            # bash
+            else
+              ''
+                local tempfile="$(mktemp)"
+                echo "''$${name}" > "$tempfile"
+                constructFile "$tempfile" ${lib.escapeShellArg path}
+              ''
+          }
+        else
+          local sourceDrvVarToConstruct=${lib.escapeShellArg "${name}Path"}
+          ${
+            if asContent then
+              # bash
+              ''constructFile "$(cat "''${!sourceDrvVarToConstruct}")" ${lib.escapeShellArg path}''
+            else
+              # bash
+              ''constructFile "''${!sourceDrvVarToConstruct}" ${lib.escapeShellArg path}''
+          }
+        fi
+      '';
+    in
+    {
+      command = lib.pipe folded.attrs [
+        builtins.attrValues
+        (map (
+          {
+            path,
+            builder,
+            key,
+            passAsContent,
+            ...
+          }:
+          constructFile key path builder passAsContent
+        ))
+        (
+          v:
+          [ "constructFile(){" ]
+          ++ v
+          ++ [
+            "}"
+            "constructFile"
+            "unset -f constructFile"
+          ]
+        )
+        (builtins.concatStringsSep "\n")
+      ];
+      attrs = builtins.mapAttrs (n: v: v.content) folded.attrs // {
+        inherit (folded) passAsFile;
+      };
+    };
+in
 {
   options.constructFiles = lib.mkOption {
     description = ''
@@ -35,13 +130,11 @@
               type = wlib.types.nonEmptyLine;
               default = name;
               description = ''
-                The attribute to add the file contents to on the final derivation
+                The seed name for the attribute to add the file contents to on the final derivation.
 
-                If you get an error like "config.jsonPath: invalid variable name",
-                then that means you should set this value
-                to something which is a valid shell variable name.
+                The value is sanitized into an environment variable name, and then `constructFiles_` is prepended to the key.
+                Conflicting keys are changed to a new unique name. None of these changes are reflected in the option value.
               '';
-              apply = wlib.sanitizeEnvVarName;
             };
             format = lib.mkOption {
               type = lib.types.nullOr (
@@ -169,111 +262,13 @@
       )
     );
   };
-  config.drv = lib.mkIf (config.constructFiles != { }) (
-    let
-      files = builtins.attrValues config.constructFiles;
-      mkUnique =
-        attrs: base:
-        let
-          try =
-            i:
-            let
-              candidate = if i == null then base else "${base}_${toString i}";
-            in
-            if attrs ? ${candidate} then try (if i == null then 0 else i + 1) else candidate;
-        in
-        try null;
-      result =
-        builtins.foldl'
-          (
-            acc: v:
-            let
-              key = mkUnique acc.attrs v.key;
-            in
-            {
-              attrs = acc.attrs // {
-                ${key} = v.content;
-              };
-              passAsFile = acc.passAsFile ++ [ key ];
-            }
-          )
-          {
-            attrs = {
-              # prevents something from being named this
-              passAsFile = [ ];
-            };
-            passAsFile = [ ];
-          }
-          files;
-    in
-    result.attrs // { inherit (result) passAsFile; }
-  );
+  config.drv = lib.mkIf (config.constructFiles != { }) processed.attrs;
   config.buildCommand.constructFiles = {
     before = [
       "makeWrapper"
       "symlinkScript"
     ];
-    data =
-      let
-        constructFile = name: path: builder: asContent: /* bash */ ''
-          constructFile() {
-            ${builder}
-          }
-          mkdir -p "$(dirname ${lib.escapeShellArg path})"
-          if [ -n "$__structuredAttrs" ]; then
-            ${
-              if asContent then # bash
-                ''constructFile "''$${name}" ${lib.escapeShellArg path}''
-              # bash
-              else
-                ''
-                  local tempfile="$(mktemp)"
-                  echo "''$${name}" > "$tempfile"
-                  constructFile "$tempfile" ${lib.escapeShellArg path}
-                ''
-            }
-          else
-            local sourceDrvVarToConstruct=${lib.escapeShellArg "${name}Path"}
-            ${
-              if asContent then
-                # bash
-                ''constructFile "$(cat "''${!sourceDrvVarToConstruct}")" ${lib.escapeShellArg path}''
-              else
-                # bash
-                ''constructFile "''${!sourceDrvVarToConstruct}" ${lib.escapeShellArg path}''
-            }
-          fi
-        '';
-      in
-      ''
-        # create constructFiles
-        ${lib.optionalString (config.constructFiles != { }) (
-          lib.pipe config.constructFiles [
-            builtins.attrValues
-            (map (
-              {
-                path,
-                builder,
-                key,
-                passAsContent,
-                ...
-              }:
-              constructFile key path builder passAsContent
-            ))
-            (
-              v:
-              [ "constructFile(){" ]
-              ++ v
-              ++ [
-                "}"
-                "constructFile"
-                "unset -f constructFile"
-              ]
-            )
-            (builtins.concatStringsSep "\n")
-          ]
-        )}
-      '';
+    data = lib.optionalString (config.constructFiles != { }) processed.command;
   };
   config.meta.maintainers = [ wlib.maintainers.birdee ];
   config.meta.description = ''

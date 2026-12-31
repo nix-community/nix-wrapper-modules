@@ -237,6 +237,70 @@ test "constructFiles" {
       }))
     ];
 
+  "duplicate keys are made unique consistently in config.drv and the builder" =
+    let
+      check =
+        {
+          structuredAttrs,
+          passAsContent,
+        }:
+        let
+          cfg = evalWith {
+            drv.__structuredAttrs = structuredAttrs;
+            constructFiles."a.b" = {
+              relPath = "one.txt";
+              content = "one";
+              inherit passAsContent;
+            };
+            constructFiles."a-b" = {
+              relPath = "two.txt";
+              content = "two";
+              inherit passAsContent;
+            };
+          };
+          wrapper = cfg.wrapper;
+        in
+        {
+          "passAsContent == ${toString passAsContent} and __structuredAttrs == ${toString structuredAttrs}" =
+            [
+              # option values stay as provided by the user
+              (areEqual "a.b" cfg.constructFiles."a.b".key)
+              (areEqual "a-b" cfg.constructFiles."a-b".key)
+              # generated drv attributes and passAsFile use the unique prefixed keys
+              (areEqual "two" cfg.drv.constructFiles_a_b)
+              (areEqual "one" cfg.drv.constructFiles_a_b_0)
+              (areEqual [
+                "constructFiles_a_b"
+                "constructFiles_a_b_0"
+              ] cfg.drv.passAsFile)
+              (areEqual [
+                "constructFiles_a_b"
+                "constructFiles_a_b_0"
+              ] (builtins.filter (lib.hasPrefix "constructFiles_") (builtins.attrNames cfg.drv)))
+              (isFile "${wrapper}/one.txt")
+              (fileContains "${wrapper}/one.txt" "^one$")
+              (isFile "${wrapper}/two.txt")
+              (fileContains "${wrapper}/two.txt" "^two$")
+            ];
+        };
+    in
+    check {
+      structuredAttrs = false;
+      passAsContent = false;
+    }
+    // check {
+      structuredAttrs = true;
+      passAsContent = false;
+    }
+    // check {
+      structuredAttrs = false;
+      passAsContent = true;
+    }
+    // check {
+      structuredAttrs = true;
+      passAsContent = true;
+    };
+
   "passAsContent" =
     let
       constructsContent =
