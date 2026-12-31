@@ -179,4 +179,9 @@
     github = "yushisora";
     githubId = 217601897;
   };
+  nuclear-squid = {
+    name = "Nuclear-Squid";
+    github = "Nuclear-Squid";
+    githubId = 70967142;
+  };
 }
