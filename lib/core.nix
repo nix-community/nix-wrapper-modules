@@ -376,6 +376,7 @@ in
                     lib.setAttrByPath config.optionLocation (
                       lib.mkOption {
                         type = moduleType;
+                        visible = "shallow";
                         default = { };
                         description = "nix-wrapper-modules wrapper module installed as submodule via its `.install` module";
                       }
